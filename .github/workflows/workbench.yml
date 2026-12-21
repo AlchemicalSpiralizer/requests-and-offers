@@ -1,0 +1,143 @@
+name: Workbench Sweettest
+
+# Lives ALONE on this fork's default branch (`workbench`), so it never touches the
+# pull-request branches and never conflicts with upstream. It checks out the branch you
+# name and runs its Sweettest targets on GitHub's free runners for public repositories,
+# one job per target (or per shard), one process per case, the same method as the
+# upstream tests-manual.yml.
+#
+# Run from the Actions tab ("Workbench Sweettest" > Run workflow), or:
+#   gh workflow run workbench.yml -R AlchemicalSpiralizer/requests-and-offers \
+#     -f ref=wb/691 -f targets="timeframes exchanges_attacks"
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch to test (e.g. wb/691)
+        type: string
+        required: true
+      targets:
+        description: Space-separated targets, or "all" for every [[test]] in the branch
+        type: string
+        required: true
+        default: all
+      cases_per_shard:
+        description: Split a target into shards of at most this many cases (one shard must finish in 120 minutes; about 15 is safe on a hosted runner)
+        type: string
+        required: true
+        default: '15'
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      head: ${{ steps.plan.outputs.head }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
+      - id: plan
+        name: Work out targets and shards from the branch itself
+        env:
+          TARGETS: ${{ inputs.targets }}
+          PER: ${{ inputs.cases_per_shard }}
+        run: |
+          all=$(awk '/^\[\[test\]\]/{t=1;next} t&&/^name *=/{gsub(/"/,"",$3);print $3;t=0}' tests/sweettest/Cargo.toml)
+          if [ "$TARGETS" = "all" ]; then wanted="$all"; else wanted="$TARGETS"; fi
+          entries=()
+          for t in $wanted; do
+            echo "$all" | grep -qx "$t" || { echo "::error::no target named $t in this branch"; exit 1; }
+            path=$(awk -v n="$t" '/^\[\[test\]\]/{t=1;name="";next} t&&/^name *=/{gsub(/"/,"",$3);name=$3} t&&/^path *=/{gsub(/"/,"",$3); if(name==n){print $3; exit}}' tests/sweettest/Cargo.toml)
+            count=$(grep -c '#\[tokio::test' "tests/sweettest/$path" || true)
+            [ "$count" -gt 0 ] || count=1
+            n=$(( (count + PER - 1) / PER ))
+            for k in $(seq 1 "$n"); do entries+=("{\"target\":\"$t\",\"shard\":\"$k/$n\",\"cases\":$count}"); done
+            echo "$t: $count cases, $n shard(s)"
+          done
+          matrix=$(IFS=,; echo "{\"include\":[${entries[*]}]}")
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "head=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
+          echo "### ${{ inputs.ref }} at $(git rev-parse --short=8 HEAD)" >> "$GITHUB_STEP_SUMMARY"
+          echo "$(git log -1 --format='%s')" >> "$GITHUB_STEP_SUMMARY"
+
+  sweettest:
+    needs: plan
+    name: ${{ matrix.target }} ${{ matrix.shard }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
+      - name: Head is the one planned
+        run: test "$(git rev-parse --short=8 HEAD)" = "${{ needs.plan.outputs.head }}"
+      - uses: cachix/install-nix-action@v27
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      - uses: cachix/cachix-action@v17
+        with:
+          name: holochain-ci
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: workbench-native-${{ hashFiles('flake.lock') }}
+          save-if: ${{ strategy.job-index == 0 }}
+          workspaces: |
+            . -> target
+            . -> target/native-tests
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.2'
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Run ${{ matrix.target }} ${{ matrix.shard }}
+        run: |
+          echo "cores=$(nproc) mem_total=$(free -m | awk '/^Mem:/{print $2}')MB root_avail=$(df -h / | awk 'NR==2{print $4}')"
+          ( while true; do
+              printf '[res] %s mem_avail=%sMB root_avail=%s\n' "$(date -u +%H:%M:%S)" \
+                "$(free -m | awk '/^Mem:/{print $7}')" "$(df -h / | awk 'NR==2{print $4}')"
+              sleep 60
+            done ) &
+          sampler=$!
+          trap 'kill "$sampler" 2>/dev/null || true' EXIT
+          nix develop --command bash -c '
+            bun run download-hrea
+            test -s workdir/hrea.dna || { echo "hrea.dna missing or empty"; exit 1; }
+            bun run build:happ
+            export CARGO_TARGET_DIR=target/native-tests
+            cargo test -p requests_and_offers_sweettest --test ${{ matrix.target }} --no-run
+            mapfile -t all < <(cargo test -p requests_and_offers_sweettest --test ${{ matrix.target }} -- --list | sed -n "s/: test$//p")
+            shard="${{ matrix.shard }}"; k="${shard%/*}"; n="${shard#*/}"
+            cases=()
+            for i in "${!all[@]}"; do
+              if [ $(( i % n )) -eq $(( k - 1 )) ]; then cases+=("${all[$i]}"); fi
+            done
+            echo "${#all[@]} cases in ${{ matrix.target }}, ${#cases[@]} in shard $shard"
+            [ "${#cases[@]}" -gt 0 ] || { echo "no cases in shard $shard"; exit 1; }
+            failed=(); passed=0
+            for case in "${cases[@]}"; do
+              echo "::group::$case"
+              start=$(date +%s)
+              if cargo test -p requests_and_offers_sweettest --test ${{ matrix.target }} -- --exact "$case" --show-output; then
+                passed=$((passed+1)); verdict=GREEN
+              else
+                failed+=("$case"); verdict=RED
+              fi
+              echo "::endgroup::"
+              echo "$verdict $case ($(( $(date +%s) - start ))s)"
+              echo "| ${{ matrix.target }} | $case | $verdict | $(( $(date +%s) - start ))s |" >> "$GITHUB_STEP_SUMMARY"
+            done
+            if [ "${#failed[@]}" -ne 0 ]; then
+              printf "FAILED: %s\n" "${failed[@]}"
+              exit 1
+            fi
+            echo "all ${#cases[@]} cases passed"
+          '
