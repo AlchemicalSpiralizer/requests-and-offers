@@ -131,3 +131,8 @@ path = "tests/grants.rs"
 [[test]]
 name = "link_rules"
 path = "tests/link_rules.rs"
+
+# SPIKE (4c-0), not for merging.
+[[test]]
+name = "spike_case_keys"
+path = "tests/spike_case_keys.rs"

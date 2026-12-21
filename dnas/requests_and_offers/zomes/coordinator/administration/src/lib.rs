@@ -2,6 +2,7 @@ pub mod administration;
 pub mod external_calls;
 pub mod grants;
 pub mod invitations;
+pub mod spike_case_keys;
 pub mod status;
 
 use administration_integrity::*;
