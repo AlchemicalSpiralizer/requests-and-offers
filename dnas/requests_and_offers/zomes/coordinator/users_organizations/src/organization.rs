@@ -32,7 +32,7 @@ fn require_on(ability: Ability, organization: &ActionHash) -> ExternResult<Actio
 fn current_links(organization: ActionHash, link_type: LinkTypes) -> ExternResult<Vec<Link>> {
   let filter = link_type
     .try_into_filter()
-    .map_err(|e| wasm_error!(WasmErrorInner::Guest(e.to_string())))?;
+    .map_err(|e| CommonError::LinkError(e.to_string()))?;
   let links = get_links(LinkQuery::new(organization.clone(), filter), GetStrategy::Network)?;
   let removed = removed_links(organization)?;
   Ok(links.into_iter().filter(|link| !removed.contains(&link.create_link_hash)).collect())
@@ -44,7 +44,7 @@ fn current_links(organization: ActionHash, link_type: LinkTypes) -> ExternResult
 fn removed_links(organization: ActionHash) -> ExternResult<std::collections::HashSet<ActionHash>> {
   let filter = LinkTypes::OrganizationRemovals
     .try_into_filter()
-    .map_err(|e| wasm_error!(WasmErrorInner::Guest(e.to_string())))?;
+    .map_err(|e| CommonError::LinkError(e.to_string()))?;
   let mut removed = std::collections::HashSet::new();
   for link in get_links(LinkQuery::new(organization, filter), GetStrategy::Network)? {
     let Some(hash) = link.target.into_action_hash() else {
@@ -100,7 +100,7 @@ pub fn my_device_link(person: &ActionHash) -> ExternResult<ActionHash> {
   let me = AnyLinkableHash::from(agent_info()?.agent_initial_pubkey);
   let filter = LinkTypes::UserAgents
     .try_into_filter()
-    .map_err(|e| wasm_error!(WasmErrorInner::Guest(e.to_string())))?;
+    .map_err(|e| CommonError::LinkError(e.to_string()))?;
   get_links(LinkQuery::new(person.clone(), filter), GetStrategy::Network)?
     .into_iter()
     .find(|link| link.target == me)
@@ -607,7 +607,7 @@ fn coordinator_links(organization: ActionHash) -> ExternResult<Vec<Link>> {
 fn ever_had_a_coordinator(organization: &ActionHash) -> ExternResult<bool> {
   let filter = LinkTypes::OrganizationCoordinators
     .try_into_filter()
-    .map_err(|e| wasm_error!(WasmErrorInner::Guest(e.to_string())))?;
+    .map_err(|e| CommonError::LinkError(e.to_string()))?;
   Ok(!get_links(LinkQuery::new(organization.clone(), filter), GetStrategy::Network)?.is_empty())
 }
 
