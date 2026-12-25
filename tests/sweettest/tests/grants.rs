@@ -4585,3 +4585,107 @@ async fn a_withdrawn_invitation_confers_nothing() {
         "a member link accepted from a withdrawn invitation counts no one: {members:?}"
     );
 }
+
+/// Whether an organisation counts a user among its members.
+async fn is_member(conductor: &SweetConductor, cell: &SweetCell, organization: &ActionHash, user: &ActionHash) -> bool {
+    let members: Vec<Link> = conductor
+        .call(&cell.zome("users_organizations"), "get_organization_members_links", organization.clone())
+        .await;
+    members.iter().any(|link| link.target == AnyLinkableHash::from(user.clone()))
+}
+
+/// The honest removals, through the app: a contact, a coordinator and a member are
+/// each ended by a removal record, and someone removed and invited back counts again.
+///
+/// Alice's organisation; Mallory accepts a coordinator invitation, becomes the contact,
+/// then Alice ends the contact, the coordinator role and the membership in turn. Each
+/// leaves the reader's view; none tombstones a link. Alice invites her back as a member,
+/// she accepts, and she counts again from her new link.
+///
+/// **To make it go red:** have `removed_links` in the organisations coordinator return
+/// nothing (every removal is ignored, and Mallory stays the contact, a coordinator and a
+/// member); or have it skip links a later link supersedes (she does not count again).
+#[tokio::test(flavor = "multi_thread")]
+async fn removals_end_each_link_and_someone_invited_back_counts_again() {
+    let (conductors, cells, mallory) = setup_agents_and_a_forger(1, true).await;
+    let alice = &cells[0];
+    let both = [alice, &mallory];
+    let users = everyone_accepted(&conductors, &both).await;
+
+    let org: Record = conductors[0]
+        .call(&alice.zome("users_organizations"), "create_organization", sample_organization("Alice's"))
+        .await;
+    let org = org.action_address().clone();
+    await_consistency_s(15, both).await.unwrap();
+    accept_entity(&conductors[0], alice, ENTITY_ORGANIZATIONS, org.clone()).await;
+    await_consistency_s(15, both).await.unwrap();
+
+    invite_and_accept(
+        (&conductors[0], alice),
+        "users_organizations",
+        "invite_coordinator_to_organization",
+        pair(&org, &users[1]),
+        (&conductors[1], &mallory),
+        &both,
+    )
+    .await;
+    await_consistency_s(15, both).await.unwrap();
+    assert!(is_member(&conductors[0], alice, &org, &users[1]).await, "Mallory is a member after accepting");
+    assert!(is_coordinator(&conductors[0], alice, &org, &users[1]).await, "and a coordinator");
+
+    let set: bool = conductors[0]
+        .call(
+            &alice.zome("users_organizations"),
+            "set_organization_contact",
+            serde_json::json!({
+                "organization_original_action_hash": org,
+                "user_original_action_hash": users[1],
+                "role": "Treasurer",
+            }),
+        )
+        .await;
+    assert!(set, "Alice makes Mallory the contact");
+    await_consistency_s(15, both).await.unwrap();
+    let contact: Option<(serde_json::Value, String)> = conductors[0]
+        .call(&alice.zome("users_organizations"), "get_organization_contact", org.clone())
+        .await;
+    assert_eq!(contact.map(|(_, role)| role), Some("Treasurer".to_string()), "Mallory is the contact");
+
+    // The contact, then the coordinator role, then the membership.
+    let ended: bool = conductors[0]
+        .call(&alice.zome("users_organizations"), "remove_organization_contact", org.clone())
+        .await;
+    assert!(ended, "Alice ends the contact");
+    await_consistency_s(15, both).await.unwrap();
+    let contact: Option<(serde_json::Value, String)> = conductors[0]
+        .call(&alice.zome("users_organizations"), "get_organization_contact", org.clone())
+        .await;
+    assert!(contact.is_none(), "a removal ends the contact link");
+
+    let stood_down: bool = conductors[0]
+        .call(&alice.zome("users_organizations"), "remove_organization_coordinator", pair(&org, &users[1]))
+        .await;
+    assert!(stood_down, "Alice removes Mallory as coordinator");
+    await_consistency_s(15, both).await.unwrap();
+    assert!(!is_coordinator(&conductors[0], alice, &org, &users[1]).await, "a removal ends the coordinator link");
+    assert!(is_member(&conductors[0], alice, &org, &users[1]).await, "she is still a member");
+
+    let _: ActionHash = conductors[0]
+        .call(&alice.zome("users_organizations"), "remove_organization_member", pair(&org, &users[1]))
+        .await;
+    await_consistency_s(15, both).await.unwrap();
+    assert!(!is_member(&conductors[0], alice, &org, &users[1]).await, "a removal ends the member link");
+
+    // Invited back, she counts again from her new link.
+    invite_and_accept(
+        (&conductors[0], alice),
+        "users_organizations",
+        "invite_member_to_organization",
+        pair(&org, &users[1]),
+        (&conductors[1], &mallory),
+        &both,
+    )
+    .await;
+    await_consistency_s(15, both).await.unwrap();
+    assert!(is_member(&conductors[0], alice, &org, &users[1]).await, "someone removed and invited back counts again");
+}
