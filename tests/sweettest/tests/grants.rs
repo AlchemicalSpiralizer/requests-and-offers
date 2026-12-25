@@ -4450,3 +4450,138 @@ async fn invitations_and_removals_are_checked_past_the_coordinator() {
     .await;
     refused(&removal_index, "an OrganizationRemovals link runs from the organisation", "a removals link from somewhere other than the organisation");
 }
+
+/// An open invitation Mallory sees in her list.
+#[derive(Debug, serde::Deserialize)]
+struct OpenInvitation {
+    hash: ActionHash,
+}
+
+/// A withdrawn invitation confers nothing, through the app or past it.
+///
+/// Alice invites Mallory to administer the network and into her organisation; both
+/// show in Mallory's list. Alice withdraws both. Then:
+/// - Mallory's list no longer shows them;
+/// - the app refuses her acceptance ("That invitation is no longer open");
+/// - with a modified client she writes the acceptances anyway: an admin grant and a
+///   member link, each naming its withdrawn invitation and her device. Validation
+///   cannot see a withdrawal (a delete is seen only by readers), so both are written,
+///   and the read side counts neither: she is no administrator and no member.
+///
+/// **To make it go red:** in the administration coordinator, have `open_at` ignore
+/// `details.deletes` (her list still shows the invitations, the app accepts, and her
+/// forged grant and link count).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_withdrawn_invitation_confers_nothing() {
+    let (conductors, cells, mallory) = setup_agents_and_a_forger(1, true).await;
+    let alice = &cells[0];
+    let both = [alice, &mallory];
+    let users = everyone_accepted(&conductors, &both).await;
+    let administration = zome_index(&conductors[1], &mallory, "administration_integrity").await;
+    let users_organizations = zome_index(&conductors[1], &mallory, "users_organizations_integrity").await;
+    let me = mallory.agent_pubkey().clone();
+    let hers: MyDevice = conductors[1].call(&mallory.zome("users_organizations"), "get_my_device", ()).await;
+
+    let org: Record = conductors[0]
+        .call(&alice.zome("users_organizations"), "create_organization", sample_organization("Alice's"))
+        .await;
+    let org = org.action_address().clone();
+    await_consistency_s(15, both).await.unwrap();
+    accept_entity(&conductors[0], alice, ENTITY_ORGANIZATIONS, org.clone()).await;
+    await_consistency_s(15, both).await.unwrap();
+
+    let to_administer: ActionHash = conductors[0]
+        .call(
+            &alice.zome("administration"),
+            "invite",
+            serde_json::json!({
+                "invitee": users[1],
+                "offer": InvitationOffer::Role { role: "admin".to_string(), scope: None },
+            }),
+        )
+        .await;
+    let into_org: ActionHash = conductors[0]
+        .call(
+            &alice.zome("users_organizations"),
+            "invite_member_to_organization",
+            serde_json::json!({ "organization_original_action_hash": org, "user_original_action_hash": users[1] }),
+        )
+        .await;
+    await_consistency_s(15, both).await.unwrap();
+    let listed: Vec<OpenInvitation> =
+        conductors[1].call(&mallory.zome("administration"), "get_my_invitations", ()).await;
+    let listed: Vec<ActionHash> = listed.into_iter().map(|i| i.hash).collect();
+    assert!(
+        listed.contains(&to_administer) && listed.contains(&into_org),
+        "both invitations are in Mallory's list before they are withdrawn: {listed:?}"
+    );
+
+    for invitation in [&to_administer, &into_org] {
+        let _: ActionHash = conductors[0]
+            .call(&alice.zome("administration"), "withdraw_invitation", invitation.clone())
+            .await;
+    }
+    await_consistency_s(15, both).await.unwrap();
+
+    let listed: Vec<OpenInvitation> =
+        conductors[1].call(&mallory.zome("administration"), "get_my_invitations", ()).await;
+    assert!(listed.is_empty(), "a withdrawn invitation leaves Mallory's list: {listed:?}");
+
+    for invitation in [&to_administer, &into_org] {
+        let through_the_app = reason(
+            conductors[1]
+                .call_fallible::<_, bool>(&mallory.zome("administration"), "accept_invitation", invitation.clone())
+                .await,
+        );
+        assert!(
+            through_the_app.as_ref().is_err_and(|e| e.contains("That invitation is no longer open")),
+            "the app refuses to accept a withdrawn invitation: {through_the_app:?}"
+        );
+    }
+
+    // Past the app: both acceptances are written, and neither counts.
+    forge_entry(
+        &conductors[1],
+        &mallory,
+        administration,
+        ROLE_GRANT,
+        RoleGrant {
+            role: "admin".to_string(),
+            holder: me.clone(),
+            scope: None,
+            authority: Authority::Invitation { invitation: to_administer.clone(), device: hers.device.clone() },
+        },
+    )
+    .await
+    .expect("validation cannot see the withdrawal, so the acceptance is written");
+    let mut tag = into_org.get_raw_39().to_vec();
+    tag.extend_from_slice(hers.device.get_raw_39());
+    forge_link(
+        &conductors[1],
+        &mallory,
+        org.clone().into(),
+        users[1].clone().into(),
+        users_organizations,
+        ORGANIZATION_MEMBERS_LINK,
+        tag,
+    )
+    .await
+    .expect("validation cannot see the withdrawal, so the member link is written");
+    await_consistency_s(15, both).await.unwrap();
+
+    let administers: bool = conductors[0]
+        .call(
+            &alice.zome("administration"),
+            "check_if_agent_is_administrator",
+            serde_json::json!({ "entity": "network", "agent_pubkey": me }),
+        )
+        .await;
+    assert!(!administers, "a grant accepted from a withdrawn invitation confers nothing");
+    let members: Vec<Link> = conductors[0]
+        .call(&alice.zome("users_organizations"), "get_organization_members_links", org.clone())
+        .await;
+    assert!(
+        members.iter().all(|link| link.target != AnyLinkableHash::from(users[1].clone())),
+        "a member link accepted from a withdrawn invitation counts no one: {members:?}"
+    );
+}
