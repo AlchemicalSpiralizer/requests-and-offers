@@ -14,7 +14,6 @@
   import usersStore from '$lib/stores/users.store.svelte';
   import UserName from '$lib/components/users/UserName.svelte';
   import { queueAndReverseModal } from '$lib/utils';
-  import { Effect as E } from 'effect';
   import { runEffect } from '$lib/utils/effect';
 
   const toastStore = getToastStore();
@@ -33,32 +32,12 @@
   );
   let isLoading = $state(false);
   const modalStore = getModalStore();
-  let selectedUser: UIUser | null = $state(null);
 
   $effect(() => {
     runEffect(administrationStore.fetchAllUsers()).catch((error) => {
       console.error('Failed to load users:', error);
     });
   });
-
-  async function addAdministrator() {
-    if (!selectedUser?.original_action_hash) return;
-
-    isLoading = true;
-    try {
-      // Invite them: they become an administrator when they accept
-      await runEffect(administrationStore.addNetworkAdministrator(selectedUser.original_action_hash));
-
-      // Refresh the users list
-      await runEffect(administrationStore.fetchAllUsers());
-
-      modalStore.close();
-    } catch (error) {
-      console.error('Failed to add administrator:', error);
-    } finally {
-      isLoading = false;
-    }
-  }
 
   const conicStops: Array<{ color: string; start: number; end: number }> = [
     { color: 'transparent', start: 0, end: 0 },
@@ -84,7 +63,7 @@
 
   const addAdministratorConfirmationModalMeta: ConfirmModalMeta = {
     id: 'confirm-add-administrator',
-    message: 'Do you really want to make this user an administrator?',
+    message: 'Invite this user to be an administrator? They become one when they accept.',
     confirmLabel: 'Yes',
     cancelLabel: 'No'
   };
@@ -102,19 +81,8 @@
         try {
           if (!currentUser?.original_action_hash || !user.original_action_hash) return;
 
-          const userAgents = await E.runPromise(
-            usersStore.getUserAgents(user.original_action_hash!)
-          );
-
-          if (!userAgents.length) {
-            toastStore.trigger({
-              message: 'User agents not found',
-              background: 'variant-filled-error'
-            });
-            modalStore.close();
-            return;
-          }
-
+          // An invitation names the user, not their keys: they accept it from
+          // whichever of their devices they choose.
           await runEffect(
             administrationStore.addNetworkAdministrator(user.original_action_hash)
           );
@@ -127,7 +95,7 @@
           modalStore.close();
         } catch (error) {
           toastStore.trigger({
-            message: 'Failed to add administrator. Please try again.',
+            message: 'Failed to send the invitation. Please try again.',
             background: 'variant-filled-error'
           });
           modalStore.clear();
