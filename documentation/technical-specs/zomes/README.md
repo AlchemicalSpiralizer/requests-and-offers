@@ -35,7 +35,7 @@ Every link type has a rule in three parts. The parts live in `dnas/requests_and_
 
 **Listings.** A request or offer is tombstoned only by its creator. A role holder removes one with `remove_request` or `remove_offer`, an update that carries their grant and a reason. The active list links each listing's original record once and is never rewritten; readers leave out archived and removed listings by their status.
 
-**Still open, and stated beside each type:** the writers and tombstones of the listing-to-catalogue links and of `UserOrganizations`, written by coordinators and administrators for other members with no grant in the tag; and the tombstone of `OrganizationContacts`, `OrganizationMembers` and `OrganizationCoordinators`, which a removal record citing a grant closes in stewarding step 2 (a tombstone carries no tag).
+**Still open, and stated beside each type:** the writers and tombstones of the listing-to-catalogue links and of `UserOrganizations`, written by coordinators and administrators for other members with no grant in the tag. `OrganizationContacts`, `OrganizationMembers` and `OrganizationCoordinators` are never tombstoned: a `Removal` record citing a grant, or the leaver's device proof, ends them (stewarding step 2).
 
 The full inventory, one row per link type, is in the first comment on #234.
 

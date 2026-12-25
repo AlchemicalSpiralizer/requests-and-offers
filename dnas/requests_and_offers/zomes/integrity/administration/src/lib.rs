@@ -147,8 +147,8 @@ fn deleted_entry(
   )?))
 }
 
-/// Nothing in this zome is deleted: a status is a history, a grant or a
-/// revocation is the record an act rests on. One function, called for the
+/// Nothing in this zome is deleted but an invitation, which its inviter withdraws:
+/// a status is a history, a grant or a revocation is the record an act rests on. One function, called for the
 /// record op of a delete and for the op its original's authorities receive,
 /// so the rule cannot hold on one and not the other (#234).
 fn validate_delete(action: &TypedAction<DeleteData>) -> ExternResult<ValidateCallbackResult> {
@@ -244,9 +244,9 @@ pub fn validate(op: Op) -> ExternResult<ValidateCallbackResult> {
       OpRecord::UpdateEntry { app_entry, action, .. } => {
         validate_entry(app_entry, action.author(), true, action.timestamp(), action.prev_action())
       }
-      // Nothing in this zome is deleted: a status is a history, a grant or a
-      // revocation is the record an act rests on. Routed here rather than left
-      // to fall through (#234).
+      // Nothing in this zome is deleted but an invitation, by its inviter: a
+      // status is a history, a grant or a revocation is the record an act rests
+      // on. Routed here rather than left to fall through (#234).
       OpRecord::DeleteEntry { action } => validate_delete(&action),
       _ => Ok(ValidateCallbackResult::Valid),
     },

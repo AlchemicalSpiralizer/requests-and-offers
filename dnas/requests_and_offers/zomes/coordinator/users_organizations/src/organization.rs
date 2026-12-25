@@ -1120,9 +1120,9 @@ pub fn delete_organization(
     }
   }
 
-  // Delete coordinator links, and withdraw each coordinator's grant for this
-  // organisation with them. The caller's own agents go last: each revocation
-  // rests on the caller's grant, which must still be live when it is written.
+  // Withdraw each coordinator's grant for this organisation; their links stay,
+  // never tombstoned. The caller's own agents go last: each revocation rests on
+  // the caller's grant, which must still be live when it is written.
   let coordinator_links =
     coordinator_links(organization_original_action_hash.clone())?;
   let me = agent_info()?.agent_initial_pubkey;

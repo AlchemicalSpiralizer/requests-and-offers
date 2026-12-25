@@ -101,7 +101,7 @@ pub fn update_organization(input: UpdateOrganizationInput) -> ExternResult<Recor
 ```
 
 - Updates existing organization profile
-- Its creator edits a proposal with no grant, while it has no coordinator: that is, until it is first approved. From then on every edit, the creator's included, needs a coordinator grant for it or an admin grant, which the zome writes into the update's `grant` field. A creator who has stood down or been removed as coordinator no longer edits it
+- Its creator edits a proposal with no grant until it has ever had a coordinator (`ever_had_a_coordinator`): that is, until it is first approved. Losing every coordinator later does not reopen it. From then on every edit, the creator's included, needs a coordinator grant for it or an admin grant, which the zome writes into the update's `grant` field. A creator who has stood down or been removed as coordinator no longer edits it
 - Creates update links
 - Returns updated organization record
 
@@ -114,9 +114,9 @@ pub fn delete_organization(organization_original_action_hash: ActionHash) -> Ext
 - Deletes organization profile
 - Open to two callers, and nobody else:
   - a coordinator of the organisation, on their own grant. One is enough: an organisation may run with a single coordinator, and the last one cannot leave, so this is their way out
-  - its creator, while it has no coordinator, which means a proposal never approved
+  - its creator, while it has never had a coordinator, which means a proposal never approved
 - An administrator's or a steward's grant does not cover it (`Ability::Dissolve`)
-- Removes its member, coordinator, contact and status links, its entry in the list of all organisations, and every member's `UserOrganizations` pointer to it, with the caller's own (a proposal's creator has one and is not yet a member). Its update links stay: they are never tombstoned
+- Removes its status link, its entry in the list of all organisations, and every member's `UserOrganizations` pointer to it, with the caller's own (a proposal's creator has one and is not yet a member). Revokes each coordinator's grant for it, the caller's own last. Its member, coordinator and contact links are never tombstoned, and nothing reads them once the organisation's record is deleted; its update links stay too. Closing an accepted organisation by status replaces this in stewarding step 4
 - Revokes the coordinator grants of everyone on its coordinator links, the caller's own last. A coordinator grant with no coordinator link behind it (an acceptance whose links were never written, or one written by a modified client) is not found, and stays
 - Returns the hash of the delete action
 
@@ -183,7 +183,7 @@ pub fn leave_organization(original_action_hash: ActionHash) -> ExternResult<bool
 ```
 
 - Allows member to leave organization
-- Writes a `Removal` for each of the caller's member, coordinator and contact links, carrying no grant but the caller's device proof
+- A coordinator first stands down through `remove_organization_coordinator`, whose removal carries their own coordinator grant. The member and contact links are then ended by `Removal` records carrying no grant but the caller's device proof
 - A coordinator cannot leave as the last coordinator (`LastCoordinator`)
 - Returns success boolean
 
@@ -376,7 +376,7 @@ pub fn is_organization_contact(input: OrganizationUserInput) -> ExternResult<boo
 Contact links are automatically cleaned up in:
 - **`leave_organization`**: Ends the contact link with a `Removal` if the leaving member is the contact
 - **`remove_organization_member`**: Ends the contact link with a `Removal` if the removed member is the contact
-- **`delete_organization`**: Removes all contact links as part of organization cleanup
+- **`delete_organization`**: Leaves the contact link in place; nothing reads it once the organisation's record is deleted
 
 ### 7. Status Integration
 

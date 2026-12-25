@@ -85,9 +85,9 @@ fn spec(link_type: &LinkTypes) -> Option<Spec> {
 /// the interface reads back ([`crate::contact_tag`]).
 ///
 /// That the contact is one of the organisation's coordinators (ruling 28) is
-/// checked by the coordinator zome: validation reads no links. Tombstoning is
-/// still open to anyone; a removal record citing a grant closes it in stewarding
-/// step 2 (ruling 44).
+/// checked by the coordinator zome: validation reads no links. The link is never
+/// tombstoned: a `Removal` record citing a grant, or the leaver's device proof,
+/// ends it (stewarding step 2).
 fn validate_contact_link(
   author: &AgentPubKey,
   base: &AnyLinkableHash,

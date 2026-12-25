@@ -99,10 +99,10 @@
 
   const displayCoordinators = $derived(getSortedAndFilteredCoordinators());
 
-  // Coordinators remove each other, but not the last one. Administrators (and
-  // stewards, where a network has them) may remove the last one too: they look after
-  // the organisation until a new coordinator accepts an invitation, or suspend it
-  // (rulings 45, 47).
+  // Coordinators remove each other, but not the last one. Administrators may remove
+  // the last one too: they look after the organisation until a new coordinator accepts
+  // an invitation, or suspend it. Stewards may as well in the zome; this interface
+  // offers it to them once it knows who stewards are (a later stewarding step).
   const asAdministrator = $derived(administrationStore.agentIsAdministrator);
   const canRemove = $derived(agentIsCoordinator || asAdministrator);
   const isLast = $derived(coordinators.length <= 1);

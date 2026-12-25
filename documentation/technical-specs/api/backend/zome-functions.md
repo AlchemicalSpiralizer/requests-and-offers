@@ -226,7 +226,7 @@ pub struct EntityActionHashAgents {
 
 **Output**: `true` when a new admin link was created; `false` if the agent is already an administrator (idempotent).
 
-**Authorization**: caller must be the network progenitor or an existing administrator.
+**Authorization**: caller must be the network progenitor or, on a network with no progenitor key, the first user while no agent holds a live admin grant. It writes only the first administrators; every later one accepts an invitation (`invite`, `accept_invitation`).
 
 #### `remove_administrator(input: EntityActionHashAgents) -> ExternResult<bool>`
 

@@ -34,7 +34,7 @@ pub fn is_progenitor(_: ()) -> ExternResult<bool>
 
 ### Administrator Registration
 
-The first administrator is registered automatically when the progenitor calls `create_user` (production mode). In dev mode (no progenitor key configured), nobody is registered by `create_user`: the first administrator claims the seat with `users_organizations::claim_first_administrator`, refused once an administrator is visible (#600). Subsequent administrators are added explicitly via `add_administrator` (which requires an existing administrator or the progenitor to call it).
+The first administrator is registered automatically when the progenitor calls `create_user` (production mode). In dev mode (no progenitor key configured), nobody is registered by `create_user`: the first administrator claims the seat with `users_organizations::claim_first_administrator`, refused once an administrator is visible (#600). Every later administrator is invited (`invite`) and accepts (`accept_invitation`); `add_administrator` writes only the first administrators (see below).
 
 ## Technical Implementation
 

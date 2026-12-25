@@ -224,9 +224,9 @@ const isProgenitor = await administrationService.isProgenitor();
 
 ### `add_administrator(input: EntityActionHashAgents) -> ExternResult<bool>` (administration coordinator)
 
-Adds an agent to the administrator list. Returns `true` when a new admin link was created, `false` if already admin.
+Writes the first administrators. Returns `true` when a new admin link was created, `false` if already admin.
 
-Authorization gate: caller must be the progenitor or an existing administrator.
+Authorization gate: caller must be the progenitor or, on a network with no progenitor key, the first user while no agent holds a live admin grant. Every later administrator accepts the role from an invitation (stewarding step 2).
 
 ### `check_if_progenitor() -> ExternResult<bool>` (utils lib — internal)
 
