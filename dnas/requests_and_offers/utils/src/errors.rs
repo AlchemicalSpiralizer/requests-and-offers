@@ -337,6 +337,9 @@ pub enum LinkProblem {
   #[error("the link's {0} must be a create or an update")]
   NotACreateOrUpdate(String),
 
+  #[error("the link's {0} must be an original record, not a revision")]
+  NotAnOriginal(String),
+
   #[error("the link's {which} must be a {kinds}")]
   WrongKind { which: String, kinds: String },
 
@@ -873,6 +876,9 @@ pub enum ExchangeValidationError {
 
   #[error("only the counterparty responds to an agreement")]
   ResponseByNonCounterparty,
+
+  #[error("a member does not answer a proposal about their own interest, even standing for the listing")]
+  ResponseToOwnProposal,
 
   #[error("this member has already responded to this proposal")]
   AlreadyResponded,
@@ -1562,6 +1568,10 @@ mod validation_reason_tests {
       "only the counterparty responds to an agreement",
     );
     reads(
+      E::ResponseToOwnProposal,
+      "a member does not answer a proposal about their own interest, even standing for the listing",
+    );
+    reads(
       E::AlreadyResponded,
       "this member has already responded to this proposal",
     );
@@ -1940,6 +1950,10 @@ mod validation_reason_tests {
     reads(
       link(LinkProblem::NotACreateOrUpdate("target".into())),
       "X: the link's target must be a create or an update",
+    );
+    reads(
+      link(LinkProblem::NotAnOriginal("target".into())),
+      "X: the link's target must be an original record, not a revision",
     );
     reads(
       link(LinkProblem::WrongKind { which: "target".into(), kinds: "user or organization".into() }),
