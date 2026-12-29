@@ -145,6 +145,9 @@ pub enum AdministrationError {
 
   #[error("An administrator accepts the role from an invitation: invite them instead")]
   AdminComesByInvitation,
+
+  #[error("An administrator leaves only by remove_administrator")]
+  AdminLeavesByRemoval,
 }
 
 #[derive(Debug, Error)]
