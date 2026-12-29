@@ -125,6 +125,9 @@ pub enum AdministrationError {
 
   #[error("Unauthorized")]
   Unauthorized,
+
+  #[error("An administrator leaves only by remove_administrator")]
+  AdminLeavesByRemoval,
 }
 
 #[derive(Debug, Error)]
