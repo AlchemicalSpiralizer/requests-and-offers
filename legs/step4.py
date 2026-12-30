@@ -18,6 +18,8 @@ OUT_REMOVE="while_an_organisation_is_suspended_its_listings_can_only_be_removed"
 OUT_POST="no_listing_is_posted_for_a_suspended_organisation"
 OUT_PAGES="a_closed_organisations_listings_show_only_to_its_people"
 OUT_USUAL="administrators_act_as_usual_and_nothing_new_is_agreed_while_suspended"
+CREATOR_GRANT="a_poster_changes_their_listing_with_no_grant_or_their_moderation_grant"
+RESTORE_COUNTS="a_restore_that_does_not_count_leaves_the_removal_standing"
 CR_="dnas/requests_and_offers/zomes/coordinator/requests/src/request.rs"
 CM="dnas/requests_and_offers/zomes/coordinator/mediums_of_exchange/src/medium_of_exchange.rs"
 LEGS=[
@@ -63,9 +65,15 @@ LEGS=[
  ("s4-out-profile-owner",LA,"  if viewer_is_owner {\n    records\n  } else {\n    keep_public(records)\n  }","  let _ = viewer_is_owner;\n  keep_public(records)",LO,OUT_PAGES,"the poster still sees it in My Listings"),
  ("s4-out-page-everyone",LA,"  keep(records, insider)\n}","  let _ = insider;\n  keep(records, true)\n}",LO,OUT_PAGES,"only its people see it on the organisation's page"),
  ("s4-out-page-no-one",LA,"  keep(records, insider)\n}","  let _ = insider;\n  keep(records, false)\n}",LO,OUT_PAGES,"its people still see it on the organisation's page"),
- ("s4-admin-poster-grant",LA,"  crate::grants::can_i(Ability::ModerateListings, None)\n}\n\npub fn refuse_while_organisation_out","  Ok(None)\n}\n\npub fn refuse_while_organisation_out",LO,OUT_USUAL,"an administrator who posted carries their grant while the organisation is out"),
+ ("s4-admin-poster-grant",LA,"  crate::grants::can_i(Ability::ModerateListings, None)\n}\n\n/// While a listing\'s organisation is out","  Ok(None)\n}\n\n/// While a listing\'s organisation is out",LO,OUT_USUAL,"an administrator who posted carries their grant while the organisation is out"),
  ("s4-out-no-archive",CO,"  // The creator needs no grant; an admin carries theirs, not the last writer's.\n  refuse_while_organisation_out(&current_offer.organization, false)?;\n","  // The creator needs no grant; an admin carries theirs, not the last writer's.\n",LO,OUT_USUAL,"no offer archived by its poster while the organisation is out"),
  ("s4-out-no-edit-request",CR_,"  updated_request.status_reason = current_request.status_reason.clone();\n  refuse_while_organisation_out(&current_request.organization, false)?;\n","  updated_request.status_reason = current_request.status_reason.clone();\n",LO,OUT_USUAL,"no request edited by its poster while the organisation is out"),
  ("s4-out-no-archive-request",CR_,"  // The creator needs no grant; an admin carries theirs, not the last writer's.\n  refuse_while_organisation_out(&current_request.organization, false)?;\n","  // The creator needs no grant; an admin carries theirs, not the last writer's.\n",LO,OUT_USUAL,"no request archived by its poster while the organisation is out"),
  ("s4-return-shown",XC,"      if !utils::listing_authority::revision_shown_publicly(&offer)? {\n        return Err(utils::errors::OrganizationsError::ListingsPaused.into());\n      }\n","",LO,OUT_USUAL,"a paused organisation's offer is no return"),
+ ("s4-creator-grant-moderation",LA,"  if is_creator && new.grant.is_some() {\n    if let Err(reason) = check_act(&new.grant, author, &Ability::ModerateListings, &None)? {\n      return refuse(ListingValidationError::CreatorGrantNotModeration(reason.to_string()));\n    }\n  }\n","",LO,CREATOR_GRANT,"a poster's change carries no grant or their moderation grant"),
+ ("s4-return-on-accept",XC,"    refuse_if_removed(&agreement.listing, &agreement.listing_type)?;\n    refuse_if_return_gone(&agreement.reciprocal_offer)?;","    refuse_if_removed(&agreement.listing, &agreement.listing_type)?;",LO,OUT_USUAL,"nothing accepted with a paused organisation's offer as the return"),
+ ("s4-return-on-counter",XC,"  refuse_if_removed(&countered.listing, &countered.listing_type)?;\n  refuse_if_return_gone(&countered.reciprocal_offer)?;","  refuse_if_removed(&countered.listing, &countered.listing_type)?;",LO,OUT_USUAL,"no counter with a paused organisation's offer as the return"),
+ ("s4-admin-poster-request",CR_,"  if is_creator {\n    return creator_grant_while_out(organization);\n  }","  if is_creator {\n    return Ok(None);\n  }",LO,OUT_USUAL,"an administrator who posted a request carries their grant while the organisation is out"),
+ ("s4-admin-poster-restore",CO,"    return if removing { Ok(None) } else { creator_grant_while_out(organization) };","    return Ok(None);",LO,OUT_USUAL,"an administrator who posted restores their own removal with their grant while the organisation is out"),
+ ("s4-restore-counts",LA,"    if revision_counts(creator, update.action_address())? {","    if true {",LO,RESTORE_COUNTS,"only a restore that counted answers a removal"),
 ]
