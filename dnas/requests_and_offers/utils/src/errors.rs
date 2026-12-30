@@ -113,6 +113,9 @@ pub enum OrganizationsError {
 
   #[error("an accepted coordinator role carries its grant")]
   CoordinatorRoleWithoutGrant,
+
+  #[error("This organisation is suspended or closed: its listings can only be removed until it is accepted again")]
+  ListingsPaused,
 }
 
 #[derive(Debug, Error)]
@@ -1722,6 +1725,10 @@ mod validation_reason_tests {
     reads(
       OrganizationsError::CoordinatorRoleWithoutGrant,
       "an accepted coordinator role carries its grant",
+    );
+    reads(
+      OrganizationsError::ListingsPaused,
+      "This organisation is suspended or closed: its listings can only be removed until it is accepted again",
     );
   }
 
