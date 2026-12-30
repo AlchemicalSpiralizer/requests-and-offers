@@ -28,6 +28,7 @@ UOC="dnas/requests_and_offers/zomes/coordinator/users_organizations/src/organiza
 CASE="a_removed_member_returns_only_by_a_new_invitation"
 IRL="dnas/requests_and_offers/zomes/integrity/requests/src/links.rs"
 OLDER="an_invitation_written_before_a_removal_brings_no_one_back"
+UNNAMED="a_member_link_a_removal_did_not_name_counts_for_nothing"
 REJOIN="a_former_coordinator_does_not_rejoin_on_a_revoked_grant"
 MIXED="a_removal_from_membership_spends_a_coordinator_invitation"
 LIMIT="inviting_stops_where_consent_stops_counting"
@@ -99,9 +100,9 @@ LEGS=[
  ("s3-links-never-tombstoned",IOL,"      name: \"OfferCreator\",\n      base: End::Record(&[OFFER]),\n      target: End::Record(&[USER]),\n      writer: Writer::AuthorOfBoth,\n      tombstone: Tombstone::Never,","      name: \"OfferCreator\",\n      base: End::Record(&[OFFER]),\n      target: End::Record(&[USER]),\n      writer: Writer::AuthorOfBoth,\n      tombstone: Tombstone::Author,",LO,"a_listings_own_links_are_never_tombstoned","a listing's own links are never tombstoned"),
  ("s3-stand-in-party",EX,"  if stands_for_listing(author, &listing, listing_grant)? {","  if true {",LO,"only_a_party_or_a_stand_in_completes_reviews_or_cancels","only a party or a stand-in completes, reviews or cancels"),
  # Soushi's review at 637a1413: an invitation is spent once taken up
- ("s12-listed-spent",AI,"    if taken_up(&hash)? {\n      continue;","    if false {\n      continue;","grants",CASE,"a spent invitation is not listed"),
+ ("s12-listed-spent",AI,"    if taken_up(&hash)? {\n      continue;","    if false {\n      continue;","grants",OLDER,"a spent invitation is not listed"),
  ("s12-accept-spent",AI,"  if taken_up(&invitation_hash)? {","  if false {","grants",CASE,"the app refuses a spent invitation"),
- ("s12-first-take-up",UOC,"      first_to_take_up(&every_link, &invitation, &link)\n        && ","      ","grants",CASE,"a member link counts only as the first to take its invitation up"),
+ ("s12-first-take-up",UOC,"      first_to_take_up(&every_link, &invitation, &link)\n        && ","      ","grants",UNNAMED,"a member link counts only as the first to take its invitation up"),
  # Soushi's review at bd2189df: no way back after a removal but a new invitation
  ("s12-older-listed",AI,"    if ended_since_invited(&invitation, invited_at, now)? {\n      continue;\n    }\n","",G,OLDER,"an invitation written before a removal is not listed"),
  ("s12-older-accept",AI,"  if ended_since_invited(&invitation, invited_at, now)? {\n    return Err(AdministrationError::InvitationPredatesRemoval.into());\n  }\n","",G,OLDER,"the app refuses an invitation written before a removal"),
