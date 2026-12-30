@@ -29,6 +29,7 @@ CASE="a_removed_member_returns_only_by_a_new_invitation"
 IRL="dnas/requests_and_offers/zomes/integrity/requests/src/links.rs"
 OLDER="an_invitation_written_before_a_removal_brings_no_one_back"
 UNNAMED="a_member_link_a_removal_did_not_name_counts_for_nothing"
+EVERY="removing_a_member_ends_every_member_link_they_hold"
 REJOIN="a_former_coordinator_does_not_rejoin_on_a_revoked_grant"
 MIXED="a_removal_from_membership_spends_a_coordinator_invitation"
 LIMIT="inviting_stops_where_consent_stops_counting"
@@ -108,7 +109,7 @@ LEGS=[
  ("s12-older-accept",AI,"  if ended_since_invited(&invitation, invited_at, now)? {\n    return Err(AdministrationError::InvitationPredatesRemoval.into());\n  }\n","",G,OLDER,"the app refuses an invitation written before a removal"),
  ("s12-older-grant",AI,"      if ended_since_invited(&invitation, invited_at, written)? {\n        return Ok(false);\n      }\n","",G,OLDER,"a grant from an invitation written before a removal confers nothing"),
  ("s12-older-member-link",UOC,"        && !removed_since_invited(&organization_original_action_hash, &member, &invitation, link.timestamp)?\n","",G,OLDER,"a member link from an invitation written before a removal counts no one"),
- ("s12-every-member-link",UOC,"  for link in &theirs {\n    remove_link(&input.organization_original_action_hash.0, link, grant.clone(), None)?;\n  }","  if let Some(link) = theirs.first() {\n    remove_link(&input.organization_original_action_hash.0, link, grant.clone(), None)?;\n  }",G,OLDER,"removing a member ends every member link they hold"),
+ ("s12-every-member-link",UOC,"  for link in &theirs {\n    remove_link(&input.organization_original_action_hash.0, link, grant.clone(), None)?;\n  }","  if let Some(link) = theirs.first() {\n    remove_link(&input.organization_original_action_hash.0, link, grant.clone(), None)?;\n  }",G,EVERY,"removing a member ends every member link they hold"),
  ("s12-grant-stood",AI,"  if revocations.iter().any(|link| link.timestamp <= input.at) {\n    return Ok(false);\n  }\n  accepted_in_time(&input.grant, &grant)","  let _ = revocations;\n  accepted_in_time(&input.grant, &grant)",G,REJOIN,"a member link counts on a coordinator grant only if it stood when written"),
  ("s12-coordinator-by-membership",AI,"        if removed {\n          return Ok(true);\n        }\n","        let _ = removed;\n",G,MIXED,"a removal from membership spends a coordinator invitation"),
  ("s12-consent-limit",AI,"  if steps_to_root(&grant)? + 1 > MAX_CONSENT_DEPTH {\n    return Err(AdministrationError::InvitationTooDeep.into());\n  }\n","",G,LIMIT,"inviting stops where consent stops counting"),
