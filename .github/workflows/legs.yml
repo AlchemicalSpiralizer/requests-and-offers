@@ -1,0 +1,217 @@
+name: Mutation legs
+
+# The 5820's mutation legs, split across free runners. Each leg removes exactly one rule,
+# rebuilds, and runs the one Sweettest case aimed at it; the case must fail with a panic.
+# The legs themselves live in legs/*.py on this branch (the same lists the 5820 scripts
+# carry) and legs/run-legs.sh gives the same verdicts.
+#
+# Run from the Actions tab ("Mutation legs" > Run workflow), or:
+#   gh workflow run legs.yml -R AlchemicalSpiralizer/requests-and-offers \
+#     -f ref=wb/steward-r11 -f expect=3acabb81 -f set=steward
+# The run refuses to start unless the branch is at the expected head, and its summary
+# names the branch and head, so the result belongs to exactly that commit.
+
+run-name: legs ${{ inputs.set }} on ${{ inputs.ref }} at ${{ inputs.expect }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch to test (e.g. wb/steward-r11)
+        type: string
+        required: true
+      expect:
+        description: The head it must be at (first 8 characters)
+        type: string
+        required: true
+      set:
+        description: Which legs
+        type: choice
+        options: [steward, step3, step4, cleanup]
+        required: true
+      only:
+        description: Optional, space-separated leg ids to run instead of the whole set
+        type: string
+        required: false
+        default: ''
+      legs_per_job:
+        description: Legs per runner (smaller is faster but uses more runners)
+        type: string
+        required: true
+        default: '6'
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      file: ${{ steps.plan.outputs.file }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: wb
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
+          path: tree
+      - name: Head is the one expected
+        env:
+          REF: ${{ inputs.ref }}
+          EXPECT: ${{ inputs.expect }}
+        run: |
+          got=$(git -C tree rev-parse --short=8 HEAD)
+          [ "$got" = "$EXPECT" ] || { echo "::error::$REF is $got, expected $EXPECT"; exit 1; }
+      - id: plan
+        name: Group the legs
+        env:
+          SET: ${{ inputs.set }}
+          ONLY: ${{ inputs.only }}
+          PER: ${{ inputs.legs_per_job }}
+          REF: ${{ inputs.ref }}
+          EXPECT: ${{ inputs.expect }}
+        run: |
+          case "$SET" in
+            steward) file=stewarding.py; prefix="s1- s2- s12-" ;;
+            step3)   file=stewarding.py; prefix="s3-" ;;
+            step4)   file=step4.py;      prefix="s4-" ;;
+            cleanup) file=cleanup.py;    prefix="cl-" ;;
+          esac
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+          python3 -I - "wb/legs/$file" "$prefix" "$ONLY" "$PER" "$GITHUB_OUTPUT" <<'PY'
+          import sys, json, importlib.util
+          f, prefix, only, per, out = sys.argv[1], sys.argv[2].split(), sys.argv[3].split(), int(sys.argv[4]), sys.argv[5]
+          s = importlib.util.spec_from_file_location("legs", f); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
+          legs = [l for l in m.LEGS if any(l[0].startswith(p) for p in prefix)]
+          ids = [l[0] for l in legs]; target = {l[0]: l[4] for l in legs}
+          if only:
+              missing = [i for i in only if i not in ids]
+              if missing: sys.exit(f"not in this set: {missing}")
+              ids = [i for i in ids if i in only]
+          if not ids: sys.exit("no legs selected")
+          groups = [ids[i:i + per] for i in range(0, len(ids), per)]
+          inc = [{"group": f"{k + 1:02d}", "ids": " ".join(g), "count": len(g),
+                  "targets": " ".join(sorted({target[i] for i in g}))} for k, g in enumerate(groups)]
+          open(out, "a").write("matrix=" + json.dumps({"include": inc}) + "\n")
+          print(f"{len(ids)} legs in {len(groups)} groups")
+          PY
+          {
+            echo "### Legs: $SET on $REF at $EXPECT"
+            git -C tree log -1 --format='%s'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  legs:
+    needs: plan
+    name: group ${{ matrix.group }} (${{ matrix.count }} legs)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/checkout@v5
+        with:
+          ref: workbench
+          path: _legs
+      - name: Head is the one expected
+        env:
+          EXPECT: ${{ inputs.expect }}
+          OUT: ${{ runner.temp }}/out/group-${{ matrix.group }}
+          IDS: ${{ matrix.ids }}
+        run: |
+          test "$(git rev-parse --short=8 HEAD)" = "$EXPECT"
+          # Leave a trace even if the group dies before its first leg.
+          mkdir -p "$OUT"; echo "$IDS" > "$OUT/planned.txt"
+      - uses: cachix/install-nix-action@v27
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      - uses: cachix/cachix-action@v17
+        with:
+          name: holochain-ci
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: workbench-native-${{ hashFiles('flake.lock') }}
+          save-if: false
+          workspaces: |
+            . -> target
+            . -> target/native-tests
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.2'
+      - name: Build once at the head, unchanged
+        env:
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          bun install --frozen-lockfile
+          nix develop --command bash -c '
+            bun run download-hrea
+            test -s workdir/hrea.dna || { echo "hrea.dna missing or empty"; exit 1; }
+            bun run build:happ
+            for t in $TARGETS; do CARGO_TARGET_DIR=target/native-tests cargo test -p requests_and_offers_sweettest --test "$t" --no-run; done
+          '
+      - name: Run the legs
+        run: |
+          echo "cores=$(nproc) mem=$(free -m | awk '/^Mem:/{print $2}')MB root_avail=$(df -h / | awk 'NR==2{print $4}')"
+          nix develop --command bash _legs/legs/run-legs.sh "_legs/legs/${{ needs.plan.outputs.file }}" . "${{ runner.temp }}/out/group-${{ matrix.group }}" ${{ matrix.ids }}
+      - name: Show this group's summary
+        if: always()
+        run: cat "${{ runner.temp }}/out/group-${{ matrix.group }}/summary.txt" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: legs-group-${{ matrix.group }}
+          path: ${{ runner.temp }}/out/group-${{ matrix.group }}
+          retention-days: 14
+
+  report:
+    needs: [plan, legs]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: legs-group-*
+          path: groups
+      - name: One summary, in leg order
+        env:
+          SET: ${{ inputs.set }}
+          REF: ${{ inputs.ref }}
+          EXPECT: ${{ inputs.expect }}
+          RUN: ${{ github.run_id }}
+          MATRIX: ${{ needs.plan.outputs.matrix }}
+        run: |
+          {
+            echo "$SET legs on $REF at $EXPECT (run $RUN)"
+            echo
+            python3 -I - <<'PY'
+          import json, os, re
+          for g in json.loads(os.environ["MATRIX"])["include"]:
+              p = f"groups/legs-group-{g['group']}/summary.txt"
+              text = open(p).read() if os.path.exists(p) else ""
+              if not os.path.exists(p): print(f"group {g['group']}: NO SUMMARY (the group did not run its legs)")
+              print(text, end="")
+              for i in g["ids"].split():
+                  if not re.search(rf"^{re.escape(i)}: ", text, re.M): print(f"{i}: NOT REPORTED (group {g['group']} stopped before it)")
+          PY
+          } > summary.txt
+          planned=$(python3 -I -c 'import os,json; print(sum(g["count"] for g in json.loads(os.environ["MATRIX"])["include"]))')
+          proven=$(grep -c ': PROVEN' summary.txt || true)
+          notp=$(grep -c 'NOT PROVEN' summary.txt || true)
+          other=$(grep -cE 'ANCHOR|BUILD FAILED|UNCLEAR|NO SUMMARY|NOT REPORTED' summary.txt || true)
+          line="planned: $planned  PROVEN: $proven  NOT PROVEN: $notp  OTHER: $other"
+          echo; echo "$line" | tee -a summary.txt
+          cat summary.txt
+          { echo '```'; cat summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          [ "$proven" = "$planned" ] && [ "$notp" = 0 ] && [ "$other" = 0 ] || { echo "::error::not every leg is PROVEN"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: legs-summary
+          path: summary.txt
+          retention-days: 30
