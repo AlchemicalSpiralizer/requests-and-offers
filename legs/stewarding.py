@@ -30,11 +30,15 @@ IRL="dnas/requests_and_offers/zomes/integrity/requests/src/links.rs"
 OLDER="an_invitation_written_before_a_removal_brings_no_one_back"
 UNNAMED="a_member_link_a_removal_did_not_name_counts_for_nothing"
 EVERY="removing_a_member_ends_every_member_link_they_hold"
+REVOKED="a_revoked_coordinator_removes_no_one_and_names_no_contact"
+LASTMEMBER="the_last_member_leaves_and_the_organisation_stays"
+LEAVER="a_coordinator_who_leaves_is_off_the_coordinator_list"
 REJOIN="a_former_coordinator_does_not_rejoin_on_a_revoked_grant"
 MIXED="a_removal_from_membership_spends_a_coordinator_invitation"
 LIMIT="inviting_stops_where_consent_stops_counting"
 XC="dnas/requests_and_offers/zomes/coordinator/exchanges/src/exchange.rs"
 ACTIVE="an_active_list_links_the_original_never_a_revision"
+LISTS="a_profile_or_organisation_list_links_the_original_never_a_revision"
 SELF="a_stand_in_does_not_answer_a_proposal_about_their_own_interest"
 GONE="a_removed_listing_takes_no_interest_and_no_proposal"
 LEGS=[
@@ -99,6 +103,7 @@ LEGS=[
  ("s3-moderator-removal",LA,"    if check_act(&before.grant, &removed_by, &Ability::ModerateListings, &None)?.is_ok() {","    if false {",LO,"a_listing_a_moderator_removed_is_restored_only_by_a_moderator","a moderator's removal is restored only by a moderator"),
  ("s3-stand-in-counter",EX,"  } else if agreement.counters.is_some() && stands_for_listing(author, &listing, &agreement.listing_grant)? {","  } else if agreement.counters.is_some() {",LO,"a_stand_in_counters_a_proposal_sent_to_the_listing_and_nobody_else_does","only a stand-in counters for the listing"),
  ("s3-links-never-tombstoned",IOL,"      name: \"OfferCreator\",\n      base: End::Record(&[OFFER]),\n      target: End::Record(&[USER]),\n      writer: Writer::AuthorOfBoth,\n      tombstone: Tombstone::Never,","      name: \"OfferCreator\",\n      base: End::Record(&[OFFER]),\n      target: End::Record(&[USER]),\n      writer: Writer::AuthorOfBoth,\n      tombstone: Tombstone::Author,",LO,"a_listings_own_links_are_never_tombstoned","a listing's own links are never tombstoned"),
+ ("s3-request-links-never-tombstoned",IRL,"      name: \"RequestCreator\",\n      base: End::Record(&[REQUEST]),\n      target: End::Record(&[USER]),\n      writer: Writer::AuthorOfBoth,\n      tombstone: Tombstone::Never,","      name: \"RequestCreator\",\n      base: End::Record(&[REQUEST]),\n      target: End::Record(&[USER]),\n      writer: Writer::AuthorOfBoth,\n      tombstone: Tombstone::Author,",LO,"a_listings_own_links_are_never_tombstoned","a request's creator link is never tombstoned"),
  ("s3-stand-in-party",EX,"  if stands_for_listing(author, &listing, listing_grant)? {","  if true {",LO,"only_a_party_or_a_stand_in_completes_reviews_or_cancels","only a party or a stand-in completes, reviews or cancels"),
  # Soushi's review at 637a1413: an invitation is spent once taken up
  ("s12-listed-spent",AI,"    if taken_up(&hash)? {\n      continue;","    if false {\n      continue;","grants",OLDER,"a spent invitation is not listed"),
@@ -110,15 +115,25 @@ LEGS=[
  ("s12-older-grant",AI,"      if ended_since_invited(&invitation, invited_at, written)? {\n        return Ok(false);\n      }\n","",G,OLDER,"a grant from an invitation written before a removal confers nothing"),
  ("s12-older-member-link",UOC,"        && !removed_since_invited(&organization_original_action_hash, &member, &invitation, link.timestamp)?\n","",G,OLDER,"a member link from an invitation written before a removal counts no one"),
  ("s12-every-member-link",UOC,"  for link in &theirs {\n    remove_link(&input.organization_original_action_hash.0, link, grant.clone(), None)?;\n  }","  if let Some(link) = theirs.first() {\n    remove_link(&input.organization_original_action_hash.0, link, grant.clone(), None)?;\n  }",G,EVERY,"removing a member ends every member link they hold"),
+ ("s12-removal-stood-read",UOC,"        if removal_counts(&removal, record.action().timestamp())? {","        if true {","grants",REVOKED,"a removal counts only on a grant that stood"),
+ ("s12-removal-stood-ended",UOC,"    if !removal_counts(&removal, at)? {\n      continue;\n    }","    if false {\n      continue;\n    }","grants",REVOKED,"a removal on a revoked grant spends no invitation"),
+ ("s12-contact-stood",UOC,"    if utils::external_local_call::<_, bool>(\n      \"grant_stood_when_linked\",\n      \"administration\",\n      GrantAtInput { grant, at: link.timestamp },\n    )? {\n      counted.push(link);","    if { let _ = grant; true } {\n      counted.push(link);","grants",REVOKED,"a contact link counts only on a grant that stood"),
+ ("s12-last-member-leaves",UOC,"  if others == 0 && require_withdrawable(&original_action_hash).is_ok() {","  if others == 0 {","grants",LASTMEMBER,"the last member leaves an organisation that has had a coordinator"),
+ ("s12-remove-before-revoke",UOC,"  // The removal first: it counts only on a grant that stood when it was written, and\n  // a coordinator leaving removes themselves on their own grant, which goes next.\n  remove_link(&input.organization_original_action_hash.0, &link, grant, None)?;\n\n  // Their coordinator grants go with the link; what they did as coordinator stands.\n  for agent in get_user_agents(input.user_original_action_hash.0.clone())? {\n    revoke_roles_of(RevokeRolesOfInput {\n      holder: agent,\n      role: Role::OrgCoordinator,\n      scope: Some(input.organization_original_action_hash.0.clone()),\n      reason: \"removed as coordinator\".to_string(),\n    })?;\n  }\n","  for agent in get_user_agents(input.user_original_action_hash.0.clone())? {\n    revoke_roles_of(RevokeRolesOfInput {\n      holder: agent,\n      role: Role::OrgCoordinator,\n      scope: Some(input.organization_original_action_hash.0.clone()),\n      reason: \"removed as coordinator\".to_string(),\n    })?;\n  }\n  remove_link(&input.organization_original_action_hash.0, &link, grant, None)?;\n","grants",LEAVER,"a coordinator's removal is written before their grants are revoked"),
  ("s12-grant-stood",AI,"  if revocations.iter().any(|link| link.timestamp <= input.at) {\n    return Ok(false);\n  }\n  accepted_in_time(&input.grant, &grant)","  let _ = revocations;\n  accepted_in_time(&input.grant, &grant)",G,REJOIN,"a member link counts on a coordinator grant only if it stood when written"),
  ("s12-coordinator-by-membership",AI,"        if removed {\n          return Ok(true);\n        }\n","        let _ = removed;\n",G,MIXED,"a removal from membership spends a coordinator invitation"),
  ("s12-consent-limit",AI,"  if steps_to_root(&grant)? + 1 > MAX_CONSENT_DEPTH {\n    return Err(AdministrationError::InvitationTooDeep.into());\n  }\n","",G,LIMIT,"inviting stops where consent stops counting"),
  # Step 3, Sacha's review at d4a40ff0
  ("s3-active-original-offers",IOL,"      name: \"ActiveOffers\",\n      base: End::Path(ACTIVE),\n      target: End::Original(&[OFFER]),","      name: \"ActiveOffers\",\n      base: End::Path(ACTIVE),\n      target: End::Record(&[OFFER]),",LO,ACTIVE,"an active-offers link names the original"),
  ("s3-active-original-requests",IRL,"      name: \"ActiveRequests\",\n      base: End::Path(ACTIVE),\n      target: End::Original(&[REQUEST]),","      name: \"ActiveRequests\",\n      base: End::Path(ACTIVE),\n      target: End::Record(&[REQUEST]),",LO,ACTIVE,"an active-requests link names the original"),
+ ("s3-user-offers-original",IOL,"      name: \"UserOffers\",\n      base: End::Record(&[USER]),\n      target: End::Original(&[OFFER]),","      name: \"UserOffers\",\n      base: End::Record(&[USER]),\n      target: End::Record(&[OFFER]),",LO,LISTS,"a profile's offers link names the original"),
+ ("s3-org-offers-original",IOL,"      name: \"OrganizationOffers\",\n      base: End::Record(&[ORGANIZATION]),\n      target: End::Original(&[OFFER]),","      name: \"OrganizationOffers\",\n      base: End::Record(&[ORGANIZATION]),\n      target: End::Record(&[OFFER]),",LO,LISTS,"an organisation's offers link names the original"),
+ ("s3-user-requests-original",IRL,"      name: \"UserRequests\",\n      base: End::Record(&[USER]),\n      target: End::Original(&[REQUEST]),","      name: \"UserRequests\",\n      base: End::Record(&[USER]),\n      target: End::Record(&[REQUEST]),",LO,LISTS,"a profile's requests link names the original"),
+ ("s3-org-requests-original",IRL,"      name: \"OrganizationRequests\",\n      base: End::Record(&[ORGANIZATION]),\n      target: End::Original(&[REQUEST]),","      name: \"OrganizationRequests\",\n      base: End::Record(&[ORGANIZATION]),\n      target: End::Record(&[REQUEST]),",LO,LISTS,"an organisation's requests link names the original"),
  ("s3-self-answer-app",XC,"  if interest.user == *me {","  if false {",LO,SELF,"the app refuses a stand-in answering or countering their own proposal"),
  ("s3-self-answer-validation",EX,"      if author_of(&interest) == *author {","      if false {",LO,SELF,"validation refuses a stand-in answering their own proposal"),
  ("s3-removed-no-interest",XC,"  let listing = root(input.listing)?;\n  refuse_if_removed(&listing, &input.listing_type)?;","  let listing = root(input.listing)?;",LO,GONE,"a removed listing takes no interest"),
  ("s3-removed-no-agreement",XC,"  refuse_if_removed(&listing, &interest_entry.listing_type)?;\n","",LO,GONE,"a removed listing takes no proposal"),
  ("s3-removed-no-counter",XC,"  refuse_if_removed(&countered.listing, &countered.listing_type)?;\n","",LO,GONE,"a removed listing takes no counter"),
+ ("s3-removed-no-acceptance",XC,"  if input.accepted {\n    refuse_if_removed(&agreement.listing, &agreement.listing_type)?;\n  }\n","",LO,GONE,"a proposal on a removed listing is not accepted"),
 ]
