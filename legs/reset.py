@@ -12,6 +12,10 @@ PG="administration_progenitor"
 SEATED="the_first_administrator_is_accepted_when_seated"
 REINSTATE="a_suspended_administrator_cannot_reinstate_themselves"
 GR="dnas/requests_and_offers/zomes/coordinator/administration/src/grants.rs"
+STL="dnas/requests_and_offers/zomes/integrity/service_types/src/links.rs"
+MEL="dnas/requests_and_offers/zomes/integrity/mediums_of_exchange/src/links.rs"
+UG="dnas/requests_and_offers/utils/src/grants.rs"
+CATALOGUE="a_catalogue_item_changes_only_by_a_revision_that_counts"
 LEGS=[
  ("r-status-chain",AS,
   '  let verdict = utils::listing_authority::check_update_link(&base_address, &target_address, "StatusUpdates", "a status")?;',
@@ -70,4 +74,16 @@ LEGS=[
   "  if is_seat {\n    return Ok(true);\n  }",
   "  if false {\n    return Ok(true);\n  }",
   PG,SEATED,"the network's first administrator is accepted when seated"),
+ ("r-service-type-chain",STL,
+  '      ValidateCallbackResult::Valid => utils::listing_authority::check_update_link(base, target, "ServiceTypeUpdates", "a service type"),',
+  "      ValidateCallbackResult::Valid => Ok(ValidateCallbackResult::Valid),",
+  LR,CATALOGUE,"a ServiceTypeUpdates link points at a revision of that service type"),
+ ("r-medium-chain",MEL,
+  '      ValidateCallbackResult::Valid => utils::listing_authority::check_update_link(base, target, "MediumOfExchangeUpdates", "a medium of exchange"),',
+  "      ValidateCallbackResult::Valid => Ok(ValidateCallbackResult::Valid),",
+  LR,CATALOGUE,"a MediumOfExchangeUpdates link points at a revision of that medium"),
+ ("r-catalogue-counted",UG,
+  "    if author_counted_at(&grant, record.action().author(), just_before)? {",
+  "    if { let _ = (&grant, just_before); true } {",
+  LR,CATALOGUE,"a catalogue revision is read only if its author counted when writing it"),
 ]
