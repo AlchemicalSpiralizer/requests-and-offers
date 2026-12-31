@@ -96,7 +96,7 @@ fn get_entity_status_link(input: EntityActionHash) -> ExternResult<Link> {
 
 /// Returns the most recent `Status` record for the given original status action hash.
 ///
-/// The newest revision of its chain by when it was written (`latest_status_record`).
+/// The status in effect: the newest revision of its chain that counts (`status_record_at`).
 /// Returns `Ok(None)` if no status record exists (the hash is already the
 /// latest, or no updates were ever made).
 #[hdk_extern]
@@ -106,16 +106,131 @@ pub fn get_latest_status_record(original_action_hash: ActionHash) -> ExternResul
   latest_status_record(resolve_chain_root(original_action_hash))
 }
 
-/// The newest revision of the status chain `original_action_hash` belongs to, by when
-/// each revision was written. Not by which link is newest: anyone can link an older
-/// revision again, so a link's own timestamp says nothing about which status is current.
+/// The status in effect: the newest revision of the status chain `original_action_hash`
+/// belongs to that counts (ruling 61), by when each revision was written. Not by which
+/// link is newest: a link's own timestamp says nothing about which status is current.
 /// `StatusUpdates` links only ever point at revisions of this chain (validation).
 fn latest_status_record(original_action_hash: ActionHash) -> ExternResult<Option<Record>> {
-  let revisions = get_all_revisions_for_status(original_action_hash.clone())?;
-  match revisions.into_iter().max_by_key(|record| record.action().timestamp()) {
-    Some(record) => Ok(Some(record)),
-    None => get(original_action_hash, GetOptions::default()),
+  status_record_at(original_action_hash, None)
+}
+
+/// The revision of a status chain in effect at `at` (or now, for `None`): of those
+/// written by then, the newest that counts. A revision counts only if its author
+/// counted just before writing it, on the grant it carries: not revoked, consented to,
+/// and its holder (and organisation) accepted then. So a status written by an
+/// administrator since removed or suspended counts for nothing, and a suspended
+/// administrator cannot write themselves back to accepted.
+///
+/// Each revision is judged strictly before its own timestamp, and every question asked
+/// while judging it (standing, and consent up the chain of invitations, which is clamped
+/// to that moment) is about an earlier moment: so the walk never comes back to the
+/// revision it is judging, and it ends.
+pub(crate) fn status_record_at(original_action_hash: ActionHash, at: Option<Timestamp>) -> ExternResult<Option<Record>> {
+  let root = resolve_chain_root(original_action_hash.clone());
+  let mut revisions = get_all_revisions_for_status(root.clone())?;
+  if revisions.is_empty() {
+    return get(original_action_hash, GetOptions::default());
   }
+  // Each author's earliest revision on the chain, for the one revision that counts
+  // without prior standing: the first administrator accepting their own profile on
+  // their root grant, which is their own first decision on it. Another author's
+  // revision, however dated, cannot take that place.
+  let mut first_by_author: std::collections::HashMap<AgentPubKey, (Timestamp, ActionHash)> = Default::default();
+  for record in revisions.iter().filter(|record| record.action_address() != &root) {
+    let entry = (record.action().timestamp(), record.action_address().clone());
+    first_by_author
+      .entry(record.action().author().clone())
+      .and_modify(|first| {
+        if entry.0 < first.0 {
+          *first = entry.clone();
+        }
+      })
+      .or_insert(entry);
+  }
+  revisions.retain(|record| at.is_none_or(|at| record.action().timestamp() <= at));
+  revisions.sort_by_key(|record| std::cmp::Reverse(record.action().timestamp()));
+  for record in revisions {
+    let own_first = first_by_author.get(record.action().author()).is_some_and(|(_, first)| first == record.action_address());
+    let counts = if record.action_address() == &root {
+      root_counts(&record)?
+    } else {
+      revision_counts(&record, own_first)?
+    };
+    if counts {
+      return Ok(Some(record));
+    }
+  }
+  Ok(None)
+}
+
+/// Whether a chain's first record counts. A "pending" one always does: validation lets
+/// only the entity's own author write it. Any other first record is a decision, and
+/// counts as a revision would (an administrator's, on a grant that counted).
+fn root_counts(record: &Record) -> ExternResult<bool> {
+  let status: Option<Status> = record.entry().to_app_option().ok().flatten();
+  match status {
+    Some(status) if status.status_type == "pending" => Ok(true),
+    Some(_) => revision_counts(record, false),
+    None => Ok(false),
+  }
+}
+
+std::thread_local! {
+  /// Within one call, each revision is judged once: a verdict depends only on the
+  /// revision (its author, grant and timestamp), and the same ancestors are asked about
+  /// again and again up the chains of acceptance. A revision being judged reads as not
+  /// counting to anything it asks, which guards against any cycle. Cleared when the
+  /// outermost judgement ends.
+  static JUDGED: std::cell::RefCell<std::collections::HashMap<ActionHash, bool>> = Default::default();
+  static DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Whether a status revision counts: its author counted, on the grant it carries, just
+/// before writing it (ruling 61); or it is the network's first administrator accepting
+/// their own profile on their root grant, as their own first decision on it, which is
+/// how a network starts (they are the root of trust: `add_administrator`).
+fn revision_counts(record: &Record, own_first: bool) -> ExternResult<bool> {
+  let hash = record.action_address().clone();
+  if let Some(verdict) = JUDGED.with(|judged| judged.borrow().get(&hash).copied()) {
+    return Ok(verdict);
+  }
+  JUDGED.with(|judged| judged.borrow_mut().insert(hash.clone(), false));
+  DEPTH.with(|depth| depth.set(depth.get() + 1));
+  let verdict = judge(record, own_first);
+  let outermost = DEPTH.with(|depth| {
+    depth.set(depth.get() - 1);
+    depth.get() == 0
+  });
+  match verdict {
+    Ok(counts) if !outermost => {
+      JUDGED.with(|judged| judged.borrow_mut().insert(hash, counts));
+      Ok(counts)
+    }
+    other => {
+      if outermost {
+        JUDGED.with(|judged| judged.borrow_mut().clear());
+      } else {
+        JUDGED.with(|judged| judged.borrow_mut().remove(&hash));
+      }
+      other
+    }
+  }
+}
+
+fn judge(record: &Record, own_first: bool) -> ExternResult<bool> {
+  let Some(status) = record.entry().to_app_option::<Status>().ok().flatten() else {
+    return Ok(false);
+  };
+  let Some(grant) = status.grant.as_ref() else {
+    return Ok(false);
+  };
+  let author = record.action().author();
+  let written = record.action().timestamp();
+  let just_before = Timestamp::from_micros(written.as_micros() - 1);
+  if own_first && crate::grants::seats_itself(grant, author, &status, just_before)? {
+    return Ok(true);
+  }
+  crate::grants::counted_at(grant, author, just_before)
 }
 
 /// Returns the deserialized [`Status`] value of the latest revision for the given original
@@ -184,10 +299,19 @@ fn status_root_of(entity: &ActionHash, links: Vec<Link>) -> ExternResult<Option<
       .flatten()
       .is_some_and(|status| status.entity.as_ref() == Some(entity));
     if names_it && matches!(record.action().data, ActionData::Create(_)) {
-      roots.push((record.action().timestamp(), hash));
+      roots.push((record.action().timestamp(), hash, record));
     }
   }
-  Ok(roots.into_iter().min_by_key(|(at, _)| *at).map(|(_, hash)| hash))
+  // The earliest that counts: a "pending" one, written by the entity's author, or a
+  // decision on a grant that counted. A first record forged on a grant that no longer
+  // counted, however early it is dated, is passed over.
+  roots.sort_by_key(|(at, _, _)| *at);
+  for (_, hash, record) in roots {
+    if root_counts(&record)? {
+      return Ok(Some(hash));
+    }
+  }
+  Ok(None)
 }
 
 /// Returns the deserialized latest [`Status`] value for the entity identified by `input`.
