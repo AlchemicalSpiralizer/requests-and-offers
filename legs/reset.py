@@ -13,6 +13,8 @@ STL="dnas/requests_and_offers/zomes/integrity/service_types/src/links.rs"
 MEL="dnas/requests_and_offers/zomes/integrity/mediums_of_exchange/src/links.rs"
 UG="dnas/requests_and_offers/utils/src/grants.rs"
 CATALOGUE="a_catalogue_item_changes_only_by_a_revision_that_counts"
+REINSTATE="a_suspended_administrator_cannot_reinstate_themselves"
+OWN_APP="an_administrator_cannot_suspend_their_own_profile_for_a_while"
 LEGS=[
  ("r-status-chain",AS,
   '  let verdict = utils::listing_authority::check_update_link(&base_address, &target_address, "StatusUpdates", "a status")?;',
@@ -71,4 +73,12 @@ LEGS=[
   "    if author_counted_at(&grant, record.action().author(), just_before)? {",
   "    if { let _ = (&grant, just_before); true } {",
   LR,CATALOGUE,"a catalogue revision is read only if its author counted when writing it"),
+ ("r-own-profile-validation",AS,
+  "      if !on_root {\n        return invalid(StatusValidationError::OwnProfileRaised);",
+  "      if false && !on_root {\n        return invalid(StatusValidationError::OwnProfileRaised);",
+  LR,REINSTATE,"nobody accepts their own profile, except the first administrator on the root grant"),
+ ("r-own-profile-app",ST,
+  "    && !utils::grants::is_root_grant(&authority)?\n  {",
+  "    && !utils::grants::is_root_grant(&authority)?\n    && false\n  {",
+  LR,OWN_APP,"the app refuses raising one's own profile before writing"),
 ]
