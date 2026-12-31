@@ -23,6 +23,9 @@ MEDIUM_CASES="an_agreements_medium_and_return_are_checked_past_the_coordinator"
 RENAMED="a_renamed_medium_is_proposed_under_its_new_name"
 LISTING_MOVED="a_proposal_is_accepted_only_on_the_listing_it_was_made_against"
 RETITLED="a_retitled_return_offer_is_named_by_its_new_title"
+STC="dnas/requests_and_offers/zomes/coordinator/service_types/src/service_type.rs"
+MEC="dnas/requests_and_offers/zomes/coordinator/mediums_of_exchange/src/medium_of_exchange.rs"
+RETIRED="a_retired_service_type_or_medium_takes_no_new_proposals"
 LEGS=[
  ("r-status-chain",AS,
   '  let verdict = utils::listing_authority::check_update_link(&base_address, &target_address, "StatusUpdates", "a status")?;',
@@ -125,4 +128,28 @@ LEGS=[
   "  let revised = matches!(status, ExchangeStatus::Proposed) && terms_moved(&agreement)?.is_some();",
   "  let revised = false;",
   EX,LISTING_MOVED,"an open proposal on changed terms reads as revised"),
+ ("r-retired-on-propose",EXC,
+  "  refuse_if_retired(&listing, &input.listing_type, &medium_hash)?;",
+  "  let _ = &medium_hash;",
+  EX,RETIRED,"a retired service type or medium takes no new proposals"),
+ ("r-retired-on-counter",EXC,
+  "  refuse_if_retired(&countered.listing, &countered.listing_type, &countered.medium_hash)?;",
+  "  let _ = &countered.medium_hash;",
+  EX,RETIRED,"a retired service type takes no counters"),
+ ("r-kept-service-type",STC,
+  "        !named_by_original.contains(new_hash),",
+  "        { let _ = &named_by_original; true },",
+  EX,RETIRED,"an edit keeps the retired service type its listing names"),
+ ("r-kept-medium",MEC,
+  "        !named_by_original.contains(new_hash),",
+  "        { let _ = &named_by_original; true },",
+  EX,RETIRED,"an edit keeps the retired medium its listing names"),
+ ("r-retired-listed",STC,
+  '    let offers = listings(LinkTypes::ServiceTypeToOffer, "offers")?;',
+  '    let offers: Vec<ActionHash> = { let _ = &mut listings; Vec::new() };',
+  EX,RETIRED,"listings naming a retired service type are listed"),
+ ("r-retired-active-only",MEC,
+  "          Ok(false) => {}",
+  "          Ok(false) => roots.push(root),",
+  EX,RETIRED,"only active listings are listed under a retired medium"),
 ]
