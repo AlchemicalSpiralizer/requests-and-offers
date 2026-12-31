@@ -15,6 +15,14 @@ UG="dnas/requests_and_offers/utils/src/grants.rs"
 CATALOGUE="a_catalogue_item_changes_only_by_a_revision_that_counts"
 REINSTATE="a_suspended_administrator_cannot_reinstate_themselves"
 OWN_APP="an_administrator_cannot_suspend_their_own_profile_for_a_while"
+EXI="dnas/requests_and_offers/zomes/integrity/exchanges/src/lib.rs"
+EXC="dnas/requests_and_offers/zomes/coordinator/exchanges/src/exchange.rs"
+EXA="exchanges_attacks"
+EX="exchanges"
+MEDIUM_CASES="an_agreements_medium_and_return_are_checked_past_the_coordinator"
+RENAMED="a_renamed_medium_is_proposed_under_its_new_name"
+LISTING_MOVED="a_proposal_is_accepted_only_on_the_listing_it_was_made_against"
+RETITLED="a_retitled_return_offer_is_named_by_its_new_title"
 LEGS=[
  ("r-status-chain",AS,
   '  let verdict = utils::listing_authority::check_update_link(&base_address, &target_address, "StatusUpdates", "a status")?;',
@@ -81,4 +89,32 @@ LEGS=[
   "    && !utils::grants::is_root_grant(&authority)?\n  {",
   "    && !utils::grants::is_root_grant(&authority)?\n    && false\n  {",
   LR,OWN_APP,"the app refuses raising one's own profile before writing"),
+ ("r-medium-label",EXI,
+  "  if name.name != agreement.medium {",
+  "  if false && name.name != agreement.medium {",
+  EXA,MEDIUM_CASES,"an agreement's medium label is the name of the medium revision it names"),
+ ("r-medium-revision-chain",EXI,
+  "  if !is_revision_of(&agreement.medium_revision, &agreement.medium_hash)? {",
+  "  if false && !is_revision_of(&agreement.medium_revision, &agreement.medium_hash)? {",
+  EXA,MEDIUM_CASES,"an agreement's medium revision is a revision of its medium"),
+ ("r-offer-revision-chain",EXI,
+  "      if !is_revision_of(&agreement.reciprocal_offer_revision, offer_hash)? {",
+  "      if false && !is_revision_of(&agreement.reciprocal_offer_revision, offer_hash)? {",
+  EXA,MEDIUM_CASES,"a service return's offer revision is a revision of its offer"),
+ ("r-listing-revision-chain",EXI,
+  "  if !is_revision_of(&agreement.listing_revision, &agreement.listing)? {",
+  "  if false && !is_revision_of(&agreement.listing_revision, &agreement.listing)? {",
+  EXA,MEDIUM_CASES,"an agreement's listing revision is a revision of its listing"),
+ ("r-medium-renamed",EXC,
+  "  if latest_name.as_deref() != Some(input.medium.as_str()) {",
+  "  if false && latest_name.as_deref() != Some(input.medium.as_str()) {",
+  EX,RENAMED,"a proposal's label is the medium's latest name"),
+ ("r-terms-moved",EXC,
+  "    refuse_if_terms_moved(&agreement)?;",
+  "    let _ = &agreement;",
+  EX,LISTING_MOVED,"an agreement is accepted only on the listing it was made against"),
+ ("r-offer-revision-recorded",EXC,
+  "      let revision = beyond_original(&offer, Some(latest));",
+  "      let revision = { let _ = latest; None };",
+  EX,RETITLED,"a service return names the revision its title comes from"),
 ]
