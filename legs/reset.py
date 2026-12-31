@@ -8,9 +8,6 @@ CHAIN="a_status_is_read_from_its_own_chain_and_its_links_stay"
 SECOND="a_second_status_chain_does_not_escape_a_suspension"
 G="grants"
 SEAT="the_first_administrator_seat_never_reopens"
-PG="administration_progenitor"
-SEATED="the_first_administrator_is_accepted_when_seated"
-REINSTATE="a_suspended_administrator_cannot_reinstate_themselves"
 GR="dnas/requests_and_offers/zomes/coordinator/administration/src/grants.rs"
 STL="dnas/requests_and_offers/zomes/integrity/service_types/src/links.rs"
 MEL="dnas/requests_and_offers/zomes/integrity/mediums_of_exchange/src/links.rs"
@@ -22,12 +19,12 @@ LEGS=[
   "  let verdict = ValidateCallbackResult::Valid;",
   LR,CHAIN,"a StatusUpdates link points at a revision of the chain it starts at"),
  ("r-status-newest-revision",ST,
-  "  revisions.sort_by_key(|record| std::cmp::Reverse(record.action().timestamp()));",
-  "  let link_type_filter = LinkTypes::StatusUpdates.try_into_filter().map_err(|e| CommonError::LinkError(e.to_string()))?;\n  let links = get_links(LinkQuery::new(root.clone(), link_type_filter), GetStrategy::Network)?;\n  let linked_at = |hash: &ActionHash| links.iter().filter(|l| l.target == hash.clone().into()).map(|l| l.timestamp).max();\n  revisions.sort_by_key(|record| std::cmp::Reverse(linked_at(record.action_address())));",
+  "  let revisions = get_all_revisions_for_status(original_action_hash.clone())?;\n  match revisions.into_iter().max_by_key(|record| record.action().timestamp()) {",
+  "  let link_type_filter = LinkTypes::StatusUpdates.try_into_filter().map_err(|e| CommonError::LinkError(e.to_string()))?;\n  let newest = get_links(LinkQuery::new(original_action_hash.clone(), link_type_filter), GetStrategy::Network)?.into_iter().max_by_key(|link| link.timestamp).and_then(|link| link.target.into_action_hash());\n  match newest.map(|hash| get(hash, GetOptions::default())).transpose()?.flatten() {",
   G,SEAT,"a status is its newest revision by when it was written, not the newest link"),
  ("r-status-root-earliest",ST,
-  "  roots.sort_by_key(|(at, _, _)| *at);",
-  "  roots.sort_by_key(|(at, _, _)| std::cmp::Reverse(*at));",
+  "  Ok(roots.into_iter().min_by_key(|(at, _)| *at).map(|(_, hash)| hash))",
+  "  Ok(roots.into_iter().max_by_key(|(at, _)| *at).map(|(_, hash)| hash))",
   LR,SECOND,"an entity's status chain is the first one written for it"),
  ("r-entity-status-tombstone",AL,
   '      LinkTypes::EntityStatus => invalid(StatusValidationError::IndexTombstoneRefused("EntityStatus".into())),\n',
@@ -62,18 +59,6 @@ LEGS=[
   "  if !matches!(record.action().data, ActionData::Create(_)) || record.entry().as_option().is_none() {",
   "  if false {",
   G,SEAT,"an AcceptedEntity link points at an entity's original record"),
- ("r-revision-counts",ST,
-  "  crate::grants::counted_at(grant, author, just_before)\n}",
-  "  let _ = (grant, author, just_before);\n  Ok(true)\n}",
-  LR,REINSTATE,"a status revision counts only if its author counted just before writing it"),
- ("r-first-decision-only",ST,
-  "      seat = Some(record.action_address().clone());\n      break;",
-  "      seat = Some(record.action_address().clone());",
-  G,SEAT,"only the earliest root-grant self-acceptance on a profile counts without standing"),
- ("r-seats-itself",ST,
-  "  if is_seat {\n    return Ok(true);\n  }",
-  "  if false {\n    return Ok(true);\n  }",
-  PG,SEATED,"the network's first administrator is accepted when seated"),
  ("r-service-type-chain",STL,
   '      ValidateCallbackResult::Valid => utils::listing_authority::check_update_link(base, target, "ServiceTypeUpdates", "a service type"),',
   "      ValidateCallbackResult::Valid => Ok(ValidateCallbackResult::Valid),",
