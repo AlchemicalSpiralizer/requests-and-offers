@@ -27,7 +27,7 @@ on:
       set:
         description: Which legs
         type: choice
-        options: [steward, step3, step4, cleanup]
+        options: [steward, step3, step4, cleanup, reset]
         required: true
       only:
         description: Optional, space-separated leg ids to run instead of the whole set
@@ -78,6 +78,7 @@ jobs:
             step3)   file=stewarding.py; prefix="s3-" ;;
             step4)   file=step4.py;      prefix="s4-" ;;
             cleanup) file=cleanup.py;    prefix="cl-" ;;
+            reset)   file=reset.py;      prefix="r-" ;;
           esac
           echo "file=$file" >> "$GITHUB_OUTPUT"
           python3 -I - "wb/legs/$file" "$prefix" "$ONLY" "$PER" "$GITHUB_OUTPUT" <<'PY'
