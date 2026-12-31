@@ -6,15 +6,17 @@ ST="dnas/requests_and_offers/zomes/coordinator/administration/src/status.rs"
 LR="link_rules"
 CHAIN="a_status_is_read_from_its_own_chain_and_its_links_stay"
 SECOND="a_second_status_chain_does_not_escape_a_suspension"
+G="grants"
+SEAT="the_first_administrator_seat_never_reopens"
 LEGS=[
  ("r-status-chain",AS,
-  '  utils::listing_authority::check_update_link(&base_address, &target_address, "StatusUpdates", "status")',
-  "  Ok(ValidateCallbackResult::Valid)",
+  '  let verdict = utils::listing_authority::check_update_link(&base_address, &target_address, "StatusUpdates", "a status")?;',
+  "  let verdict = ValidateCallbackResult::Valid;",
   LR,CHAIN,"a StatusUpdates link points at a revision of the chain it starts at"),
  ("r-status-newest-revision",ST,
   "  let revisions = get_all_revisions_for_status(original_action_hash.clone())?;\n  match revisions.into_iter().max_by_key(|record| record.action().timestamp()) {",
   "  let link_type_filter = LinkTypes::StatusUpdates.try_into_filter().map_err(|e| CommonError::LinkError(e.to_string()))?;\n  let newest = get_links(LinkQuery::new(original_action_hash.clone(), link_type_filter), GetStrategy::Network)?.into_iter().max_by_key(|link| link.timestamp).and_then(|link| link.target.into_action_hash());\n  match newest.map(|hash| get(hash, GetOptions::default())).transpose()?.flatten() {",
-  LR,CHAIN,"a status is its newest revision by when it was written, not the newest link"),
+  G,SEAT,"a status is its newest revision by when it was written, not the newest link"),
  ("r-status-root-earliest",ST,
   "  Ok(roots.into_iter().min_by_key(|(at, _)| *at).map(|(_, hash)| hash))",
   "  Ok(roots.into_iter().max_by_key(|(at, _)| *at).map(|(_, hash)| hash))",
@@ -31,13 +33,25 @@ LEGS=[
  ("r-entity-status-root",AS,
   "    return invalid(StatusValidationError::EntityStatusLinkNotRoot);",
   "    return Ok(ValidateCallbackResult::Valid);",
-  LR,SECOND,"an EntityStatus link points at a status's first record"),
+  G,SEAT,"an EntityStatus link points at a status's first record"),
  ("r-entity-status-entity",AS,
   "    return invalid(StatusValidationError::EntityStatusLinkOtherEntity);",
   "    return Ok(ValidateCallbackResult::Valid);",
   LR,SECOND,"an EntityStatus link starts at the record its status names"),
  ("r-all-statuses-target",AS,
   "  if !is_status || !matches!(record.action().data, ActionData::Create(_)) {",
+  "  if !is_status {",
+  G,SEAT,"an AllStatuses link points at a status's first record, not a revision"),
+ ("r-all-statuses-is-status",AS,
+  "  if !is_status || !matches!(record.action().data, ActionData::Create(_)) {",
+  "  if !matches!(record.action().data, ActionData::Create(_)) {",
+  LR,SECOND,"an AllStatuses link points at a status"),
+ ("r-status-link-author",AS,
+  "  if must_get_valid_record(target)?.action().author() != action.author() {",
   "  if false {",
-  LR,SECOND,"an AllStatuses link points at a status's first record"),
+  LR,CHAIN,"a StatusUpdates link is written by the revision's author"),
+ ("r-accepted-target",AS,
+  "  if !matches!(record.action().data, ActionData::Create(_)) || record.entry().as_option().is_none() {",
+  "  if false {",
+  G,SEAT,"an AcceptedEntity link points at an entity's original record"),
 ]
