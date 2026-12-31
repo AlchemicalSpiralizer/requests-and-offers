@@ -117,4 +117,12 @@ LEGS=[
   "      let revision = beyond_original(&offer, Some(latest));",
   "      let revision = { let _ = latest; None };",
   EX,RETITLED,"a service return names the revision its title comes from"),
+ ("r-counter-terms-moved",EXC,
+  "  refuse_if_terms_moved(&countered)?;",
+  "  let _ = &countered;",
+  EX,LISTING_MOVED,"a counter is refused on terms that moved"),
+ ("r-revised-flag",EXC,
+  "  let revised = matches!(status, ExchangeStatus::Proposed) && terms_moved(&agreement)?.is_some();",
+  "  let revised = false;",
+  EX,LISTING_MOVED,"an open proposal on changed terms reads as revised"),
 ]
