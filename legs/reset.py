@@ -206,7 +206,7 @@ LEGS+=[
   '      name: "OfferToMediumOfExchange",\n      base: End::Record(&[OFFER]),\n      target: End::Record(&[MEDIUM_OF_EXCHANGE]),\n      writer: Writer::Open,\n      tombstone: Tombstone::Open,',
   LR,CAT_LINKS,"a listing's medium links are never tombstoned"),
  ("r-catalogue-unlink-refused",STC,
-  "pub fn delete_all_service_type_links_for_entity(\n  input: GetServiceTypeForEntityInput,\n) -> ExternResult<()> {\n  let _ = input;\n  Err(CatalogueError::ListingLinksStay.into())",
-  "pub fn delete_all_service_type_links_for_entity(\n  input: GetServiceTypeForEntityInput,\n) -> ExternResult<()> {\n  let _ = input;\n  Ok(())",
+  "pub fn delete_all_service_type_links_for_entity(\n  _input: GetServiceTypeForEntityInput,\n) -> ExternResult<()> {\n  Err(CatalogueError::ListingLinksStay.into())",
+  "pub fn delete_all_service_type_links_for_entity(\n  _input: GetServiceTypeForEntityInput,\n) -> ExternResult<()> {\n  Ok(())",
   "service_types","a_listings_service_type_links_are_never_removed","the app refuses to remove a listing's catalogue links"),
 ]
