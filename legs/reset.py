@@ -210,3 +210,9 @@ LEGS+=[
   "pub fn delete_all_service_type_links_for_entity(\n  _input: GetServiceTypeForEntityInput,\n) -> ExternResult<()> {\n  Ok(())",
   "service_types","a_listings_service_type_links_are_never_removed","the app refuses to remove a listing's catalogue links"),
 ]
+LEGS+=[
+ ("r-reject-only-pending",STC,
+  '  if current_state(&service_type_hash)? != CatalogueState::Pending {\n    return Err(CommonError::InvalidData("Service type is not pending".to_string()).into());\n  }\n  decide(&service_type_hash, CatalogueState::Rejected)?;',
+  '  decide(&service_type_hash, CatalogueState::Rejected)?;',
+  "service_types_status","an_approved_service_type_is_retired_not_rejected","only a pending suggestion is rejected; an approved type is retired"),
+]
