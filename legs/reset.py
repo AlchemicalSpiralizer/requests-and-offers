@@ -216,3 +216,30 @@ LEGS+=[
   '  decide(&service_type_hash, CatalogueState::Rejected)?;',
   "service_types_status","an_approved_service_type_is_retired_not_rejected","only a pending suggestion is rejected; an approved type is retired"),
 ]
+# Weekly buckets for the active lists (#626), stacked on #708.
+RQL="dnas/requests_and_offers/zomes/integrity/requests/src/links.rs"
+OFL="dnas/requests_and_offers/zomes/integrity/offers/src/links.rs"
+WK="dnas/requests_and_offers/utils/src/weeks.rs"
+BUCKETS="an_active_listing_sits_in_its_weeks_bucket"
+LEGS+=[
+ ("r-request-in-its-week",RQL,
+  '        LinkTypes::ActiveRequests => Ok(verdict(weeks::check_in_its_week(ACTIVE, base, target)?, "ActiveRequests")),\n',
+  "",
+  LR,BUCKETS,"an active request is linked from its week's bucket"),
+ ("r-offer-in-its-week",OFL,
+  '        LinkTypes::ActiveOffers => Ok(verdict(weeks::check_in_its_week(ACTIVE, base, target)?, "ActiveOffers")),\n',
+  "",
+  LR,BUCKETS,"an active offer is linked from its week's bucket"),
+ ("r-week-of-its-time",WK,
+  "  if week != now && week != now - 1 {",
+  "  if false && week != now && week != now - 1 {",
+  LR,BUCKETS,"a week link names the week it is written in or the one before"),
+ ("r-week-target",WK,
+  "  if target.clone().into_entry_hash() != Some(bucket_hash(list, week)?) {",
+  "  if false && target.clone().into_entry_hash() != Some(bucket_hash(list, week)?) {",
+  LR,BUCKETS,"a week link's target is its week's bucket"),
+ ("r-week-tombstone",RQL,
+  '      name: "RequestWeeks",\n      base: End::Path(WEEKS),\n      target: End::Bucket(ACTIVE),\n      writer: Writer::Open,\n      tombstone: Tombstone::Never,',
+  '      name: "RequestWeeks",\n      base: End::Path(WEEKS),\n      target: End::Bucket(ACTIVE),\n      writer: Writer::Open,\n      tombstone: Tombstone::Open,',
+  LR,BUCKETS,"a week link is never tombstoned"),
+]
