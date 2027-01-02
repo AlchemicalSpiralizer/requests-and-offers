@@ -1632,6 +1632,58 @@ async fn an_organisation_is_withdrawn_by_its_creator_before_approval_and_never_d
     );
 }
 
+/// An approved organisation's creator cannot take it off the administrators' list by
+/// deleting it past the app. Validation lets a creator delete their organisation,
+/// because withdrawing a proposal is a delete and validation cannot see an approval.
+///
+/// Mallory proposes an organisation and Alice approves it, then suspends it. Mallory,
+/// its creator, with a modified client, deletes it. Alice still lists it, still reads
+/// it, and it is still suspended.
+///
+/// **To make this go red:** this is the open case. Today the delete is written, and
+/// `get_all_organizations_links` leaves the organisation out as withdrawn.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_approved_organisations_creator_cannot_hide_it_by_deleting_it_past_the_app() {
+    let (conductors, cells, mallory) = setup_agents_and_a_forger(2, true).await;
+    let (alice, bob) = (&cells[0], &cells[1]);
+    everyone_accepted(&conductors, &[alice, bob, &mallory]).await;
+
+    let org: Record = conductors[2]
+        .call(&mallory.zome("users_organizations"), "create_organization", sample_organization("Hers"))
+        .await;
+    let org = org.action_address().clone();
+    await_consistency_s(15, [alice, bob, &mallory]).await.unwrap();
+    accept_entity(&conductors[0], alice, ENTITY_ORGANIZATIONS, org.clone()).await;
+    await_consistency_s(15, [alice, bob, &mallory]).await.unwrap();
+    set_organization_status(&conductors[0], alice, &org, "suspended indefinitely", Some("under review")).await;
+    await_consistency_s(15, [alice, bob, &mallory]).await.unwrap();
+
+    // Past the app: the forge zome writes the delete with no coordinator check.
+    let forged = reason(
+        conductors[2]
+            .call_fallible::<_, ActionHash>(&mallory.zome("forge"), "forge_delete", org.clone())
+            .await,
+    );
+    await_consistency_s(15, [alice, bob, &mallory]).await.unwrap();
+
+    let all: Vec<Link> = conductors[0]
+        .call(&alice.zome("users_organizations"), "get_all_organizations_links", ())
+        .await;
+    assert!(
+        all.iter().any(|l| l.target == org.clone().into()),
+        "the administrators still list the suspended organisation (its creator's delete past the app: {forged:?})"
+    );
+    let record: Option<Record> = conductors[0]
+        .call(&alice.zome("users_organizations"), "get_latest_organization_record", org.clone())
+        .await;
+    assert!(record.is_some(), "and still read it");
+    assert_eq!(
+        status_type(&organisation_status(&conductors[0], alice, &org).await),
+        "suspended indefinitely",
+        "and it is still suspended"
+    );
+}
+
 /// Coordinators close their organisation, and only theirs, and only while it is
 /// accepted; an administrator reopens it (rulings 32 and 60). A status names its
 /// entity, so a Dissolve grant is checked against the organisation it belongs to.
